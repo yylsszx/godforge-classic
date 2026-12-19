@@ -24,7 +24,7 @@ The Control tab holds the divine **World War** decree. Declaring it drags every 
 
 Outside the great wars, **bandits** camp in the wilds and rob caravans or raid villages, while **pirates** in skull-and-crossbones longships hunt merchant shipping. Both can be fought by local garrisons or smitten directly.
 
-Nukes unlock in the Industrial era. Jets actively bomb targets, and industrial or later towns at war field **tanks**, **military trucks** and **gunship helicopters**; tanks shell enemy positions, trucks and gunships lay down gunfire, and helicopters deploy soldiers. The Nukes tab adds the exotic **Death Laser** and **Shrapnel Bomb**, with radioactive launch banners, rising bomb clouds, shockwaves and falling debris. Battles now throw muzzle flashes, tracers, blood and impact sparks.
+Divine **Nukes** are available from the start, independent of civilization era. The tab includes tactical, strategic, neutron and apocalypse warheads, plus the **Death Laser**, **Shrapnel Bomb**, **Air Strike** and **Gravity Implosion**, with radioactive launch banners, rising bomb clouds, shockwaves and falling debris. Jets actively bomb targets, and industrial or later towns at war field **tanks**, **military trucks** and **gunship helicopters**; tanks shell enemy positions, trucks and gunships lay down gunfire, and helicopters deploy soldiers. Battles now throw muzzle flashes, tracers, blood and impact sparks.
 
 Bombed, razed or disaster-struck districts leave **refugee camps** whose people gradually resettle into nearby towns. Towns can also build **markets** for wealth, **hospitals** for health and happiness, and **watchtowers** for security.
 
@@ -35,6 +35,8 @@ Click a person for a full sheet: society and government, HP, mood, life span, fa
 ## Historical civilizations
 
 The Civilians tab can found ten ready-made realms — Egypt, Sparta, Athens, Rome, Vikings, Feudal France, the Mongol Horde, Industrial Britain, the Modern USA and a Star Federation — each with its own capital, government, era, army and colors. Place them close together and they will fight.
+
+The Civilians tab also includes **Wakandans**, whose realms research faster than other societies. Once a Wakandan realm reaches the Industrial era, a worthy villager may take the **Black Panther** mantle; one champion at a time absorbs kinetic force and channels it into shock attacks and leaps, with abilities that grow across eras.
 
 ## Play
 
