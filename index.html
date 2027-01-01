@@ -692,7 +692,7 @@ nseed=seed;rng=mulberry32(seed);const N=w*h;if(!stamp||stamp.length<N)stamp=new 
 G.tiles=new Uint8Array(N);G.variant=new Uint8Array(N);G.elevation=new Uint8Array(N);G.plates=new Uint8Array(N);G.claim=new Uint8Array(N);G.road=new Uint8Array(N);G.roadEra=new Uint8Array(N);
 G.kingdoms=[];G.villages=[];G.vMap.clear();G.units=[];G.deer=[];G.ores=[];G.wars=[];G.groups={};G.deadCount=0;G.tornadoes=[];G.flood.clear();G.vUnits.clear();G.kSol={};G.q={done:{},seen:{}};G.qc={};G.hist=[];G.wonders=[];G.cells=[];G.season=-1;G.dirQ=[];
 G.religions=[];G.nextRel=1;G.cars=[];G.jets=[];G.fish=[];G.ships=[];G.trades=[];G.tradeRel={};
-G.fires.clear();G.lava.clear();G.ashT.clear();G.structs.clear();G.parts.length=0;G.pFree.length=0;G.effects.length=0;G.bolts.length=0;G.arrows.length=0;G.front.clear();
+G.fires.clear();G.lava.clear();G.lavaFlows.clear();G.lavaFlowNext=1;G.ashT.clear();G.structs.clear();G.parts.length=0;G.pFree.length=0;G.effects.length=0;G.bolts.length=0;G.arrows.length=0;G.front.clear();
 G.laser=null;G.worldWar=false;G.worldWarT=0;G.pirates=[];G.raiderT=35;G.pirateT=55;G.mil=[];G.camps=[];G.campT=0;
 G.time=0;G.nextId=1;G.sel=null;G.undo=[];G.branches=[];G.causes=[];G.customSpecies=[];G.customBiomes=[];rebuildCustomBiomes();G.customEras=[];rebuildCustomEras();G.codex=[];G.pantheon=[];G.artifacts=[];G.plague=null;G.omen=null;G.plagueSeq=0;rebuildCustomSpeciesTools();G.ctrl={a:null,b:null};G.pickSlot=null;G.skip=null;G.ctlDirty=true;$("skipOverlay").hidden=true;
 const CL={temperate:{SL:.30,WL:.385,SA:.435,SN:.86,MN:.775,ST:.715,FR:.60},frozen:{SL:.30,WL:.385,SA:.41,SN:.52,MN:.60,ST:.55,FR:.68},
@@ -1588,8 +1588,11 @@ const active=new Set(G.lava.values());for(const id of G.lavaFlows.keys())if(!act
 G.lavaFlowNext=Math.max(Number.isSafeInteger(nextId)&&nextId>0?nextId:1,maxId+1)}
 function setTile(x,y,t,lavaFlowId){if(!inB(x,y))return;const i=idx(x,y);if(G.tiles[i]===t)return;G.tiles[i]=t;G.variant[i]=RI(4);dirtyT(i);
 if(!walk(t)){removeStructAt(i);if(G.road[i]){G.road[i]=0;G.roadEra[i]=0;dirtyS(i)}if(G.claim[i]){G.claim[i]=0;dirtyB(i)}
-if(G.fires.delete(i))chunkOf(i).fires.delete(i);if(G.lava.delete(i))chunkOf(i).lava.delete(i)}
-if(t===TT.WATER||t===TT.DEEP){if(G.fires.delete(i))chunkOf(i).fires.delete(i);G.ashT.delete(i);if(G.lava.delete(i))chunkOf(i).lava.delete(i)}
+if(G.fires.delete(i))chunkOf(i).fires.delete(i)}
+if(t===TT.WATER||t===TT.DEEP){if(G.fires.delete(i))chunkOf(i).fires.delete(i);G.ashT.delete(i)}
+/* 熔岩条目随瓦片离开 LAVA 态一律清除（含冷却成 STONE、被地形笔刷覆盖），
+   否则 G.lava 残留 → 矿石无限重掷、隐形熔岩持续伤害/蔓延 */
+if(t!==TT.LAVA){if(G.lava.delete(i))chunkOf(i).lava.delete(i)}
 if(t===TT.LAVA&&!G.lava.has(i)){if(!G.lavaFlows.has(lavaFlowId)){lavaFlowId=G.lavaFlowNext++;G.lavaFlows.set(lavaFlowId,{startedAt:G.time,remaining:0})}G.lava.set(i,lavaFlowId);chunkOf(i).lava.add(i)}if(t===TT.ASH&&!G.ashT.has(i))G.ashT.set(i,RR(45,90))}
 function removeStructAt(i){const s=G.structs.get(i);if(!s)return;
 if(s.type==="ore"){G.ores=G.ores.filter(o=>o!==s.ore);G.structs.delete(i);dirtyS(i);return}
@@ -2017,7 +2020,11 @@ if(!s||s.type==="ore"||s.k===u.k||s.k<0)continue;if(u.k!=null&&s.k>=0&&!G.kingdo
 u.cd=u.bp?.5:.7;s.hp-=u.bp?bpStats(unitEra(u)).dmg:u.mon?MON[u.mon].dmg:SPECIES[u.sp].sdmg+Math.round(era*1.5);burst((tx+dx)*T+4,(ty+dy)*T+4,"dust",2,16);
 if(s.hp<=0){const v=getVillage(s.v);if(v)destroyHouse(v,s)}break outer}}}
 for(const a of[...G.arrows]){a.t+=dt;if(a.t>=a.dur){G.arrows.splice(G.arrows.indexOf(a),1);
-if(!a.target._dead){a.target.hp-=a.dmg;burst(a.tx,a.ty,"spark",2,14);if(a.gun)burst(a.tx,a.ty,"blood",3,17);else burst(a.tx,a.ty,"blood",2,12);if(a.target.hp<=0)killUnit(a.target,a.src,"combat")}}}}
+if(!a.target._dead){
+/* 军卡/直升机扫射村庄目标：村庄无 hp/_dead，原实现 hp 减成 NaN、伤害静默丢失。
+   改为伤害落点处敌方建筑（与坦克 shell 同规则） */
+if(a.target.houses!==undefined){const stx=(a.tx/T)|0,sty=(a.ty/T)|0;if(inB(stx,sty)){const s=G.structs.get(idx(stx,sty));if(s&&s.type!=="ore"&&s.k!==a.src.k){hitStruct(s,a.dmg);burst(a.tx,a.ty,"spark",2,14)}}}
+else{a.target.hp-=a.dmg;burst(a.tx,a.ty,"spark",2,14);if(a.gun)burst(a.tx,a.ty,"blood",3,17);else burst(a.tx,a.ty,"blood",2,12);if(a.target.hp<=0)killUnit(a.target,a.src,"combat")}}}}}
 
 /* 11 · AI */
 function villageRoleBalance(v,us){us=us||G.vUnits.get(v.id)||[];v.units=us.length;
@@ -2271,8 +2278,8 @@ function paveVillage(v,r){const era=v.techEra|0;
 function mineSpot(v){let best=null,bd=1e9;for(let dy=-16;dy<=16;dy++)for(let dx=-16;dx<=16;dx++){const x=v.x+dx,y=v.y+dy;if(!inB(x,y))continue;const i=idx(x,y);if(G.tiles[i]===TT.MOUNT||!structFits(v,x,y,1,1))continue;
 let m=0;for(let q2=0;q2<4;q2++){const nx=x+(q2===0?1:q2===1?-1:0),ny=y+(q2===2?1:q2===3?-1:0);if(!inB(nx,ny))continue;const nj=idx(nx,ny),st=G.structs.get(nj);if(G.tiles[nj]===TT.MOUNT||(st&&st.type==="ore"))m=1}
 if(!m)continue;const d=dx*dx+dy*dy;if(d<bd){bd=d;best={x,y}}}if(!best)v.nmT=G.time;return best}
-function layRoads(v){const q=v.rq;if(!q||!q.length)return;if(!v._rs||v._rs.n!==q.length){}
-if(v.rqSort!==q.length){q.sort((a,b)=>((a%G.W-v.x)**2+((a/G.W|0)-v.y)**2)-((b%G.W-v.x)**2+((b/G.W|0)-v.y)**2));v.rqSort=0}
+function layRoads(v){const q=v.rq;if(!q||!q.length)return;
+if(v.rqSort!==q.length){q.sort((a,b)=>((a%G.W-v.x)**2+((a/G.W|0)-v.y)**2)-((b%G.W-v.x)**2+((b/G.W|0)-v.y)**2));v.rqSort=q.length}
 const era=v.techEra|0;let n=1+(era>>1);while(n-->0&&q.length){if(R()<.3)continue;const i=q.shift();v.rqs.delete(i);if(!landish(G.tiles[i])||G.structs.has(i))continue;G.road[i]=1;G.roadEra[i]=era;dirtyS(i);if(!G.skip)burst((i%G.W)*T+4,((i/G.W)|0)*T+5,"dust",2,10)}}
 function birthTick(v,k,md,us){if(G.units.length>=S.cap-2)return;let ad=0,par=null;for(let i=0;i<us.length;i++){const u=us[i];if(!u.mon&&u.role!=="settler"&&u.age>=18&&u.age<=50){ad++;if(!par||R()<.3)par=u}}
 if(ad<2)return;let hs=0;for(const h of v.houses)if(h.type==="house")hs++;if(v.pop>=hs*5+9||v.stock.food<2||us.length>=Math.max(12,Math.min(44,hs*4+8)))return;
@@ -3099,7 +3106,7 @@ if(inB(tx,ty)&&G.tiles[idx(tx,ty)]===TT.FOREST&&R()<.5)setTile(tx,ty,TT.ASH)}
 /* 13 · NATURE */
 function ignite(i){if(G.fires.size>=750)return;const t=G.tiles[i];if(flamm(t)&&!G.fires.has(i))G.fires.set(i,RR(5,9))}
 function fireTick(){const add=[];
-for(const[i,life]of G.fires){const nl=life-.3;if(nl<=0){G.fires.delete(i);const t=G.tiles[i],x=i%G.W,y=(i/G.W)|0;
+for(const[i,life]of G.fires){const nl=life-.3;if(nl<=0){if(G.fires.delete(i))chunkOf(i).fires.delete(i);const t=G.tiles[i],x=i%G.W,y=(i/G.W)|0;
 if(t===TT.FOREST)setTile(x,y,TT.ASH);else if(t===TT.GRASS&&R()<.45)setTile(x,y,TT.ASH);continue}
 G.fires.set(i,nl);const x=i%G.W,y=(i/G.W)|0,s=G.structs.get(i);
 if(s&&s.type!=="ore"){s.hp-=7;if(s.hp<=0){const v=getVillage(s.v);if(v)destroyHouse(v,s)}}
@@ -3238,7 +3245,7 @@ function healArea(wx,wy,r){const R2=(r*T)*(r*T);
 for(const u of G.units)if(!u._dead&&dist2(u.x,u.y,wx,wy)<R2){u.hp=u.max;if(u.plag>0)u.plag=0;spawnP(u.x,u.y-8,RR(-6,6),-24,.8,3,"heal",{add:true})}
 const tx=(wx/T)|0,ty=(wy/T)|0;
 for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){if(dx*dx+dy*dy>r*r)continue;const x=tx+dx,y=ty+dy;if(!inB(x,y))continue;
-const i=idx(x,y),t=G.tiles[i];if(t===TT.ASH||t===TT.CRATER||t===TT.VOID)setTile(x,y,TT.GRASS);if(G.fires.has(i)&&R()<.7)G.fires.delete(i)}
+const i=idx(x,y),t=G.tiles[i];if(t===TT.ASH||t===TT.CRATER||t===TT.VOID)setTile(x,y,TT.GRASS);if(G.fires.has(i)&&R()<.7){if(G.fires.delete(i))chunkOf(i).fires.delete(i)}}
 for(const v of G.villages)if(dist2(v.x*T,v.y*T,wx,wy)<R2*2)v.happy=clamp(v.happy+8,0,100);burst(wx,wy,"heal",12,36);AU.heal()}
 function blessArea(wx,wy,r){const R2=(r*T)*(r*T);
 for(const u of G.units)if(!u.mon&&!u._dead&&dist2(u.x,u.y,wx,wy)<R2){u.buff=20;spawnP(u.x,u.y-8,RR(-5,5),-20,1,3,"gold",{add:true})}
@@ -3251,7 +3258,7 @@ const s=G.structs.get(i);if(s&&s.type!=="ore"){s.hp-=30;if(s.hp<=0){const v=getV
 AU.thunder();addShake(2.5)}
 function volcano(wx,wy){const tx=(wx/T)|0,ty=(wy/T)|0,lavaTiles=[];
 for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){const d=Math.sqrt(dx*dx+dy*dy);if(d>4.2)continue;const x=tx+dx,y=ty+dy;if(!inB(x,y))continue;
-if(d<1.3){setTile(x,y,TT.LAVA);G.lava.set(idx(x,y),RR(18,26))}else if(d<2.3)setTile(x,y,TT.MOUNT);else setTile(x,y,TT.STONE)}
+if(d<1.3){setTile(x,y,TT.LAVA)}else if(d<2.3)setTile(x,y,TT.MOUNT);else setTile(x,y,TT.STONE)}
 burst(wx,wy,"fire",24,70);burst(wx,wy,"dark",16,50);burst(wx,wy,"ember",20,90);addShake(9);AU.rumble();dirPush(wx,wy,1.4);log("nuke","A volcano tears open the earth!")}
 let nukeAlertTimer=0;
 function showNukeAlert(w){const el=$("nukeAlert");if(!el)return;
@@ -3345,7 +3352,7 @@ if(R()<.45)spawnP(e.x,e.y-2,RR(-1,1),RR(-2,0),.3,1.5,"smoke",{a:.55});
 if(e.y>=e.ty){done();bombBlast(e.x,e.ty,e.k)}}
 else if(e.type==="rain"){if(R()<.9)for(let n=0;n<3;n++){const a=R()*TAU,r=R()*e.r*T;spawnP(e.x+Math.cos(a)*r,e.y+Math.sin(a)*r-60,4,150,.42,1.6,"water",{a:.7})}
 e.next-=dt;if(e.next<=0){e.next=.3;const tx=(e.x/T)|0,ty=(e.y/T)|0;
-for(let dy=-e.r;dy<=e.r;dy++)for(let dx=-e.r;dx<=e.r;dx++){if(dx*dx+dy*dy>e.r*e.r)continue;const x=tx+dx,y=ty+dy;if(!inB(x,y))continue;const j=idx(x,y);G.fires.delete(j);
+for(let dy=-e.r;dy<=e.r;dy++)for(let dx=-e.r;dx<=e.r;dx++){if(dx*dx+dy*dy>e.r*e.r)continue;const x=tx+dx,y=ty+dy;if(!inB(x,y))continue;const j=idx(x,y);if(G.fires.delete(j))chunkOf(j).fires.delete(j);
 if(G.tiles[j]===TT.GRASS&&R()<.03&&!G.structs.has(j))setTile(x,y,TT.FOREST);if(G.tiles[j]===TT.ASH&&R()<.1)setTile(x,y,TT.GRASS)}}
 if(e.t>=e.dur)done()}
 else if(e.type==="tsunami"){e.acc+=dt;if(e.acc>=.12){e.acc=0;const rIn=e.lr||0,rOut=e.r=Math.floor((e.t/e.dur)*e.r1);
@@ -3402,13 +3409,18 @@ G.mil=(d.mil||[]).filter(m=>m&&Number.isFinite(m.x)&&Number.isFinite(m.y)&&(m.ki
 G.camps=(d.camps||[]).filter(c=>c&&Number.isFinite(c.x)&&Number.isFinite(c.y)).slice(0,10).map(c=>({x:clamp(c.x|0,1,G.W-2),y:clamp(c.y|0,1,G.H-2),k:c.k==null?null:c.k,pop:clamp(c.pop|0,0,80),t:c.t||0,bob:c.bob||R()*TAU}));
 /* remap pre-MKV saves: 5-era scale → 7-era scale (Tribal, Medieval→3, Industrial→4, Modern→5, Futuristic→6) */
 const eraMap=!d.erav2?e2=>{const RE=[0,3,4,5,6];return RE[clamp(e2|0,0,4)]||0}:e2=>e2|0;
-G.kingdoms=d.kingdoms.map(k=>({kingId:null,reigns:0,techEra:0,knowledge:0,religion:null,gov:"tribal",govT:0,wealth:0,inventions:Array.isArray(k.inventions)?k.inventions.filter(id=>INVENTIONS[id]).slice(0,10):[],beliefId:null,goal:null,drive:0,power:0,peakPower:0,destiny:0,...k,govLock:GOVS.some(g=>g[0]===k.govLock)?k.govLock:null,techEra:eraMap(k.techEra),name:plainText(k.name,48),color:/^#[0-9a-f]{6}$/i.test(k.color)?k.color:(SPECIES[k.sp]||SPECIES.human).color,wars:new Set(),chron:Array.isArray(k.chron)?k.chron.slice(-14):[],vassalOf:Number.isInteger(k.vassalOf)?k.vassalOf:null,maxEraSeen:k.maxEraSeen|0}));G.wars=d.wars.map(w=>({...w}));
+G.kingdoms=d.kingdoms.map(k=>({kingId:null,reigns:0,techEra:0,knowledge:0,religion:null,gov:"tribal",govT:0,wealth:0,inventions:Array.isArray(k.inventions)?k.inventions.filter(id=>INVENTIONS[id]).slice(0,10):[],beliefId:null,goal:null,drive:0,power:0,peakPower:0,destiny:0,...k,govLock:GOVS.some(g=>g[0]===k.govLock)?k.govLock:null,techEra:eraMap(k.techEra),name:plainText(k.name,48),color:/^#[0-9a-f]{6}$/i.test(k.color)?k.color:(SPECIES[k.sp]||SPECIES.human).color,wars:new Set(),chron:Array.isArray(k.chron)?k.chron.slice(-14):[],vassalOf:Number.isInteger(k.vassalOf)?k.vassalOf:null,maxEraSeen:k.maxEraSeen|0}));G.wars=d.wars.filter(w=>w&&Number.isInteger(w.a)&&Number.isInteger(w.b)&&w.a!==w.b&&G.kingdoms[w.a]&&G.kingdoms[w.b]).map(w=>({...w}));
 for(const w of G.wars){G.kingdoms[w.a].wars.add(w.b);G.kingdoms[w.b].wars.add(w.a)}
 G.villages=d.villages.map(v=>({...v,name:plainText(v.name,48),stock:Object.assign({food:0,wood:0,stone:0,metal:0},v.stock),resGathered:Object.assign({food:0,wood:0,stone:0,metal:0},v.resGathered||{}),
 techEra:eraMap(v.techEra),knowledge:v.knowledge||0,faith:v.faith||0,founded:v.founded||0,eraT:v.eraT||v.founded||0,mages:v.mages||0,wealth:v.wealth||0,coast:!!v.coast,religion:v.religion==null?null:v.religion,colonyOf:Number.isInteger(v.colonyOf)?v.colonyOf:null,
 houses:v.houses.map(h=>({...h,v:v.id,k:v.k})),units:0,deaths:0,blessT:0,project:null,obj:null,objT:0}));
 G.vMap=new Map(G.villages.map(v=>[v.id,v]));
-G.units=d.units.map(u=>({born:0,baseAge:0,life:0,age:0,lifespan:0,faith:0,mcd:0,plag:0,plI:0,mind:null,chosen:0,curse:0,ideaId:null,...u,name:plainText(u.name,40),parentName:plainText(u.parentName||"",40),id:u.id!=null?u.id:G.nextId++,face:1,bob:R()*TAU,path:null,pi:0,task:null,state:"idle",timer:0,think:R()*.5,cd:0,buff:0,carry:null,group:null,breath:2,orbit:R()*TAU,_dead:false}));
+G.units=d.units.map(u=>({born:0,baseAge:0,life:0,age:0,lifespan:0,faith:0,mcd:0,plag:0,plI:0,mind:null,chosen:0,curse:0,ideaId:null,...u,
+/* 导入存档枚举白名单：伪造 sp/mon/role/k 会在渲染与战斗逻辑里 TypeError 崩游戏 */
+sp:SPECIES[u.sp]?u.sp:"human",mon:u.mon?(MON[u.mon]?u.mon:null):null,
+role:["builder","gatherer","king","mage","settler","soldier","monster"].includes(u.role)?u.role:null,
+k:Number.isInteger(u.k)&&G.kingdoms[u.k]?u.k:null,
+name:plainText(u.name,40),parentName:plainText(u.parentName||"",40),id:u.id!=null?u.id:G.nextId++,face:1,bob:R()*TAU,path:null,pi:0,task:null,state:"idle",timer:0,think:R()*.5,cd:0,buff:0,carry:null,group:null,breath:2,orbit:R()*TAU,_dead:false}));
 G.nextId=Math.max(G.nextId,...G.units.map(u=>u.id))+1;
 for(const k of G.kingdoms){const kg=G.units.find(u=>u.role==="king"&&u.k===k.id&&!u._dead);k.kingId=kg?kg.id:null;
  if(!k.beliefId||!(BELIEFS[k.sp]||BELIEFS.human).some(b=>b.id===k.beliefId)){const pool=BELIEFS[k.sp]||BELIEFS.human,used=new Set(G.kingdoms.filter(o=>o!==k&&o.alive&&o.beliefId).map(o=>o.beliefId)),free=pool.filter(b=>!used.has(b.id));k.beliefId=pick(free.length?free:pool).id}
@@ -3428,7 +3440,10 @@ G.q={done:d.quests&&d.quests.done?Object.assign({},d.quests.done):{},seen:d.ques
 G.fires.clear();G.lava.clear();G.ashT.clear();G.structs.clear();G.groups={};G.deadCount=0;G.tornadoes=[];G.flood.clear();G.vUnits.clear();G.kSol={};G.cells=[];
 G.parts.length=0;G.pFree.length=0;G.effects.length=0;G.bolts.length=0;G.arrows.length=0;G.front.clear();
 G.sel=null;G.skip=null;G.pickSlot=null;G.ctlDirty=true;$("skipOverlay").hidden=true;pathQ.length=0;hash.clear();
-for(let i=0;i<G.tiles.length;i++){if(G.tiles[i]===TT.LAVA)G.lava.set(i,RR(8,16));if(G.tiles[i]===TT.ASH)G.ashT.set(i,RR(30,80))}
+for(let i=0;i<G.tiles.length;i++){if(G.tiles[i]===TT.ASH)G.ashT.set(i,RR(30,80))}
+/* 熔岩状态经 restoreLavaState 统一重建（清旧 flow 记录、为孤儿熔岩发新 flow），
+   原实现给随机 8–16 号 flowId，会与上一世界残留记录撞号、继承错误冷却起点 */
+restoreLavaState(null,null,1)
 sizeCanvases();pfInit();if(d.cam&&Number.isFinite(d.cam.x)){G.cam.x=G.cam.tx=d.cam.x;G.cam.y=G.cam.ty=d.cam.y;G.cam.z=G.cam.tz=Math.max(d.cam.z,coverZoom())}clampCam();bakeAll(true);if(savedRngState!=null)rng=mulberry32(savedRngState);
 $("worldName").textContent=G.worldName.toUpperCase();validateCtrl();renderSide();if(G.tab==="control")renderControl();if(G.tab==="set")renderSettings();updateHUD();renderMinimap()}
 function impactSnapshot(){return{population:Math.round(G.villages.reduce((n,v)=>n+(v.pop||0),0)),societies:G.kingdoms.filter(k=>k.alive).length,era:G.kingdoms.reduce((n,k)=>Math.max(n,k.alive?k.techEra|0:0),0),wildlife:G.deer.length,species:G.customSpecies.map(s=>({id:s.id,name:s.name,count:G.deer.reduce((n,d)=>n+(d.type===s.id),0)}))}}
@@ -3965,7 +3980,7 @@ ctx.fillRect(u.x-1.6,u.y-4.6,3.2,6.4);continue}
 const spr=unitSprite(u,fbase),bob=unitTier>1&&(u.path||u.state==="chase"||u.mon==="dragon")?Math.sin(now*10+u.bob)*.8:0;
 if(u.mon==="dragon"){ctx.fillStyle="rgba(0,0,0,.22)";ctx.beginPath();ctx.ellipse(u.x,u.y+16,9,3,0,0,TAU);ctx.fill();ctx.drawImage(spr,u.x-14,u.y-24+Math.sin(now*3+u.bob)*3)}
 else{const sc=(u.mon||u.age>=14)?1:.52+u.age/14*.48,at=G.time-(u.atkT||-9),sw=unitTier>1&&at<.3&&u.role==="soldier",ff=u.face>0?1:-1,
- idl=unitTier>2&&!u.path&&u.state!=="chase"&&!u.mon?Math.sin(now*2.2+u.bob)*.3:0,rcx=sw?(u.atkR?-ff*(1-at/.3)*1.3:ff*Math.sin(at/.3*Math.PI)*1.6):0;
+ idl=unitTier>1&&!u.path&&u.state!=="chase"&&!u.mon?Math.sin(now*2.2+u.bob)*.3:0,rcx=sw?(u.atkR?-ff*(1-at/.3)*1.3:ff*Math.sin(at/.3*Math.PI)*1.6):0;
  ctx.drawImage(spr,u.x-spr.width*sc/2+rcx,u.y-spr.height*sc+2+bob+idl,spr.width*sc,spr.height*sc);
  if(sw){const ue=unitEra(u);
   if(!u.atkR&&ue<4){const pp=at/.3,a0=ff>0?-1.9+pp*2.6:Math.PI+1.9-pp*2.6,a1=a0+(ff>0?.9:-.9);ctx.strokeStyle=`rgba(235,242,255,${.85*(1-pp)})`;ctx.lineWidth=1.3;ctx.beginPath();ctx.arc(u.x+ff*3,u.y-6,7.5,Math.min(a0,a1),Math.max(a0,a1));ctx.stroke()}
@@ -4396,7 +4411,7 @@ if(c.life<=0){G.cells.splice(i,1);continue}
 if(G.tickN%5)continue;
 const tx=(c.x/T)|0,ty=(c.y/T)|0,r=c.r|0;
 if(G.fires.size)for(const f of G.fires){const fx=f%G.W,fy=(f/G.W)|0;
-if(Math.abs(fx-tx)<=r&&Math.abs(fy-ty)<=r&&R()<.4){G.fires.delete(f);if(!G.skip)spawnP(fx*T+4,fy*T+2,RR(-3,3),RR(-14,-6),.8,2.4,"smoke",{grow:1.6})}}
+if(Math.abs(fx-tx)<=r&&Math.abs(fy-ty)<=r&&R()<.4){if(G.fires.delete(f))chunkOf(f).fires.delete(f);if(!G.skip)spawnP(fx*T+4,fy*T+2,RR(-3,3),RR(-14,-6),.8,2.4,"smoke",{grow:1.6})}}
 }}
 /* --- named heroes: realms promote a veteran soldier; deeds feed the chronicle --- */
 function promoteHero(v,k,md,us){if((k.techEra|0)<2||v.pop<16||!us)return;

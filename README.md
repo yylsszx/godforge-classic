@@ -6,7 +6,7 @@ Worlds run as long-lived simulations: procedural plate boundaries shape terrain 
 
 Societies progress from Tribal through Medieval, Industrial, Modern, and Futuristic eras. Control supports historical epoch restores, alternate future branches, and a cause-and-effect ledger comparing population, societies, technology, wildlife, and custom-species counts since player interventions. The Settings tab includes a species/pantheon/codex editor, artifact naming, and portable JSON world export/import. `window.GodForge` exposes a small v1 browser modding API for registering species, biomes, eras, pantheons, and historical entries.
 
-GodForge is a static GitHub Pages game. Saves remain in the browser or can be transferred manually as files; account-based cross-session cloud saves require an authenticated backend and are not provided. Rendering uses the existing chunk-cached Canvas 2D engine with configurable entity caps; this release does not add WebGL or WebAssembly. Optional **Accelerated Graphics** in Settings adds supersampled terrain and structure detail plus a 2D lighting pass; it is off by default.
+GodForge is a static GitHub Pages game. Saves remain in the browser or can be transferred manually as files; account-based cross-session cloud saves require an authenticated backend and are not provided. Rendering uses the existing chunk-cached Canvas 2D engine with configurable entity caps; no WebGL is used. A tiny WebAssembly module accelerates A* pathfinding (with a JS fallback), while everything else — simulation and rendering — runs in plain JavaScript. Optional **Accelerated Graphics** in Settings adds supersampled terrain and structure detail plus a 2D lighting pass; it is off by default.
 
 Ambient weather is limited to rain and snow: it does not create random storms, lightning strikes, or weather-started wildfires. Lightning and fire remain available through deliberate divine tools and world events.
 
@@ -51,3 +51,15 @@ Run the regression tests with `node --test`.
 ## Deployment
 
 GitHub Actions deploys the site to GitHub Pages whenever changes are pushed to `main`. Enable Pages in repository settings and select **GitHub Actions** as the build and deployment source if it is not already enabled.
+
+## Patch notes — bug-fix pass (web deploy edition)
+
+- **Lava state leak (critical)**: cooled lava tiles stayed in the lava registry forever — mined ore re-rolled infinitely on cooled rock and terrain brushes couldn't truly overwrite lava (invisible lava kept damaging units and spreading). `setTile` now clears the lava entry whenever a tile leaves the lava state.
+- **Lava flow bookkeeping across worlds/saves**: flow records were never reset on new world or load (the never-wired `restoreLavaState` is now used), and the volcano tool no longer stamps random flow ids over freshly registered ones — cooling timers are always correct.
+- **Gunships/trucks vs villages**: machine-gun runs targeting a village silently lost all damage (villages have no `hp` → NaN). They now damage enemy structures at the impact point, same rule as tank shells.
+- **Road queue re-sorted every tick**: the dirty-flag was written as a constant, so every village re-sorted its whole road queue each second.
+- **Idle breathing animation** never played (a `unitTier > 2` condition that can never be true).
+- **Fire bookkeeping**: extinguished fires (burn-out, heal, rain, tornado) are now removed from the render buckets immediately instead of lingering up to a second.
+- **Portable-save hardening**: imported worlds with forged species/monster/role/kingdom ids or out-of-range war references no longer crash the simulation; they are sanitized or filtered on load.
+
+All fixes verified: 6/6 repository tests pass, plus a headless run founding multi-kingdom worlds through wars, successions and a volcano with zero console errors.
